@@ -1,4 +1,3 @@
-
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -8,28 +7,34 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor() {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
-  (request) => {
-    const path =
-      request?.originalUrl || request?.url || '';
+        (request) => {
+          const path =
+            request?.originalUrl || request?.url || '';
 
-    // Staff routes
-    if (
-      path.startsWith('/auth/staff-me') ||
-      path.startsWith('/management') ||
-      path.startsWith('/user')||
-      path.startsWith('/gate-duty')||
-      path.startsWith('/gate-operations')||
-      path.startsWith('/inmate')
-    
-    ) {
-      return request?.cookies?.staffAccessToken;
-    }
+          // Staff routes
+          if (
+            path.startsWith('/auth/staff-me') ||
+            path.startsWith('/management') ||
+            path.startsWith('/user') ||
+            path.startsWith('/gate-duty') ||
+            path.startsWith('/gate-operations') ||
+            path.startsWith('/inmate')
+          ) {
+            return request?.cookies?.staffAccessToken;
+          }
 
-    // Visitor routes
-    return request?.cookies?.visitorAccessToken;
-  },
-]),
+          // Visitor routes
+          if (
+            path.startsWith('/auth/visitor-me') ||
+            path.startsWith('/visit')
+          ) {
+            return request?.cookies?.visitorAccessToken;
+          }
 
+          // Reject authentication for unclassified routes
+            return null;
+        },
+      ]),
       ignoreExpiration: false,
       secretOrKey: process.env.JWT_SECRET!,
     });

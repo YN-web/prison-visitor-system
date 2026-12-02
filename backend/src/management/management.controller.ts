@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ManagementService } from './management.service';
@@ -22,8 +23,16 @@ export class ManagementController {
     private readonly managementService: ManagementService,
   ) {}
 
-  @Get('stats')
-  getDashboardStats() {
-    return this.managementService.getDashboardStats();
-  }
+ @Get('stats')
+getDashboardStats(
+  @Req() req: {
+    user: {
+      userId: string;
+      email: string;
+      role: string;
+    };
+  },
+) {
+  return this.managementService.getDashboardStats(req.user);
+}
 }

@@ -195,7 +195,7 @@ model AuditLog {
   action   String
   entity   String
   entityId String?
-  details  String?
+  details String? @db.Text
 
   createdAt DateTime @default(now())
 }

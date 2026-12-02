@@ -1,19 +1,53 @@
 import {
       BadRequestException,
+        ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateVisitDto } from './dto/create-visit.dto';
+import { fromZonedTime } from 'date-fns-tz';
 
 @Injectable()
 export class VisitService {
   constructor(private readonly prisma: PrismaService) {}
+  private async getStaffPrisonScope(staffUserId: string) {
+  const staff = await this.prisma.user.findUnique({
+    where: { id: staffUserId },
+    select: {
+      prisonId: true,
+      role: {
+        select: {
+          name: true,
+        },
+      },
+    },
+  });
+
+  if (!staff) {
+    throw new NotFoundException('Staff account not found');
+  }
+
+  // ADMIN can manage visits across all prisons.
+  if (staff.role.name === 'ADMIN') {
+    return null;
+  }
+
+  if (!staff.prisonId) {
+    throw new ForbiddenException(
+      'You are not assigned to a prison',
+    );
+  }
+
+  return staff.prisonId;
+}
 
   async createVisit(userId: string, createVisitDto: CreateVisitDto) {
     const { inmateId, visitDate, slotId, purpose } = createVisitDto;
-    const requestedDate = new Date(visitDate);
-
+    const requestedDate = fromZonedTime(
+  visitDate,
+  'Africa/Kigali',
+);
 if (requestedDate <= new Date()) {
   throw new BadRequestException(
     'Visit date must be in the future',
@@ -246,10 +280,13 @@ async getMyVisitStats(userId: string) {
   };
 }
 
-async findPendingVisits() {
+async findPendingVisits(staffUserId: string) {
+  const prisonId = await this.getStaffPrisonScope(staffUserId);
+
   return this.prisma.visit.findMany({
     where: {
       status: 'PENDING',
+      ...(prisonId ? { inmate: { prisonId } } : {}),
     },
     include: {
       visitor: {
@@ -272,8 +309,13 @@ async findPendingVisits() {
 }
 
 async approveVisit(visitId: string, staffUserId: string) {
-  const visit = await this.prisma.visit.findUnique({
-    where: { id: visitId },
+  const prisonId = await this.getStaffPrisonScope(staffUserId);
+
+  const visit = await this.prisma.visit.findFirst({
+    where: {
+      id: visitId,
+      ...(prisonId ? { inmate: { prisonId } } : {}),
+    },
   });
 
   if (!visit) {
@@ -306,8 +348,13 @@ async rejectVisit(
   staffUserId: string,
   rejectionReason: string,
 ) {
-  const visit = await this.prisma.visit.findUnique({
-    where: { id: visitId },
+  const prisonId = await this.getStaffPrisonScope(staffUserId);
+
+  const visit = await this.prisma.visit.findFirst({
+    where: {
+      id: visitId,
+      ...(prisonId ? { inmate: { prisonId } } : {}),
+    },
   });
 
   if (!visit) {

@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   Body,
@@ -8,10 +7,12 @@ import {
   Query,
   Request,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { GateDutyService } from './gate-duty.service';
 import { GateOperationsService } from './gate-operations.service';
+import { GateOperationDto } from './gate-operation.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 @Controller('gate-operations')
@@ -24,15 +25,9 @@ export class GateOperationsController {
 
   @Get('access')
   async checkAccess(
-    @Query('prisonId') prisonId: string,
+    @Query('prisonId', ParseUUIDPipe) prisonId: string,
     @Request() req: { user: { userId: string } },
   ) {
-    if (!prisonId) {
-      throw new BadRequestException(
-        'Prison ID is required',
-      );
-    }
-
     const assignment =
       await this.gateDutyService.verifyActiveGateDuty(
         req.user.userId,
@@ -47,10 +42,10 @@ export class GateOperationsController {
 
   @Post('check-in')
   async checkIn(
-    @Body() body: { prisonId: string; visitId: string },
+    @Body() body: GateOperationDto,
     @Request() req: { user: { userId: string } },
   ) {
-    if (!body.prisonId || !body.visitId) {
+    if (!body?.prisonId || !body?.visitId) {
       throw new BadRequestException(
         'Prison ID and visit ID are required',
       );
@@ -63,23 +58,21 @@ export class GateOperationsController {
     );
   }
 
-  
-@Post('check-out')
-async checkOut(
-  @Body() body: { prisonId: string; visitId: string },
-  @Request() req: { user: { userId: string } },
-) {
-  if (!body?.prisonId || !body?.visitId) {
-    throw new BadRequestException(
-      'Prison ID and visit ID are required',
+  @Post('check-out')
+  async checkOut(
+    @Body() body: GateOperationDto,
+    @Request() req: { user: { userId: string } },
+  ) {
+    if (!body?.prisonId || !body?.visitId) {
+      throw new BadRequestException(
+        'Prison ID and visit ID are required',
+      );
+    }
+
+    return this.gateOperationsService.checkOut(
+      req.user.userId,
+      body.prisonId,
+      body.visitId,
     );
   }
-
-  return this.gateOperationsService.checkOut(
-    req.user.userId,
-    body.prisonId,
-    body.visitId,
-  );
-}
-
 }

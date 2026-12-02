@@ -22,10 +22,12 @@ export class VisitManagementController {
     private readonly visitService: VisitService,
   ) {}
 
-  @Get('pending')
-  findPendingVisits() {
-    return this.visitService.findPendingVisits();
-  }
+@Get('pending')
+findPendingVisits(@Request() request: any) {
+  return this.visitService.findPendingVisits(
+    request.user.userId,
+  );
+}
 
   @Patch(':id/approve')
   approveVisit(

@@ -1,12 +1,48 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class ManagementService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getDashboardStats() {
-    const totalVisitors = await this.prisma.visitorProfile.count();
+  async getDashboardStats(user: {
+    userId: string;
+    email: string;
+    role: string;
+  }) {
+    let prisonId: string | null = null;
+
+    if (user.role !== 'ADMIN') {
+      const staff = await this.prisma.user.findUnique({
+        where: { id: user.userId },
+        select: { prisonId: true },
+      });
+
+      if (!staff?.prisonId) {
+        throw new ForbiddenException(
+          'You are not assigned to a prison',
+        );
+      }
+
+      prisonId = staff.prisonId;
+    }
+
+    const visitFilter = prisonId
+      ? { inmate: { prisonId } }
+      : {};
+
+    const visitorFilter = prisonId
+      ? {
+          visits: {
+            some: {
+              inmate: { prisonId },
+            },
+          },
+        }
+      : {};
 
     const today = new Date();
 
@@ -16,16 +52,9 @@ export class ManagementService {
     const endOfDay = new Date(today);
     endOfDay.setHours(23, 59, 59, 999);
 
-    const todaysVisits = await this.prisma.visit.count({
-      where: {
-        visitDate: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
-      },
-    });
-
     const [
+      totalVisitors,
+      todaysVisits,
       pendingRequests,
       approvedVisits,
       checkedIn,
@@ -34,32 +63,67 @@ export class ManagementService {
       noShows,
       cancelled,
     ] = await Promise.all([
-      this.prisma.visit.count({
-        where: { status: 'PENDING' },
+      this.prisma.visitorProfile.count({
+        where: visitorFilter,
       }),
 
       this.prisma.visit.count({
-        where: { status: 'APPROVED' },
+        where: {
+          ...visitFilter,
+          visitDate: {
+            gte: startOfDay,
+            lte: endOfDay,
+          },
+        },
       }),
 
       this.prisma.visit.count({
-        where: { status: 'CHECKED_IN' },
+        where: {
+          ...visitFilter,
+          status: 'PENDING',
+        },
       }),
 
       this.prisma.visit.count({
-        where: { status: 'COMPLETED' },
+        where: {
+          ...visitFilter,
+          status: 'APPROVED',
+        },
       }),
 
       this.prisma.visit.count({
-        where: { status: 'REJECTED' },
+        where: {
+          ...visitFilter,
+          status: 'CHECKED_IN',
+        },
       }),
 
       this.prisma.visit.count({
-        where: { status: 'NO_SHOW' },
+        where: {
+          ...visitFilter,
+          status: 'COMPLETED',
+        },
       }),
 
       this.prisma.visit.count({
-        where: { status: 'CANCELLED' },
+        where: {
+          ...visitFilter,
+          status: 'REJECTED',
+        },
+      }),
+
+      this.prisma.visit.count({
+        where: {
+          ...visitFilter,
+          status: 'NO_SHOW',
+        },
+      }),
+
+      this.prisma.visit.count({
+        where: {
+          ...visitFilter,
+          status: 'CANCELLED',
+        },
       }),
     ]);
 

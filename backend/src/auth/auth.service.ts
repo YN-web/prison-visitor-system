@@ -144,10 +144,10 @@ export class AuthService {
     }
 
     if (!user.isActive) {
-      throw new UnauthorizedException(
-        'This account is inactive',
-      );
-    }
+  throw new UnauthorizedException(
+    'Invalid email or password',
+  );
+}
 
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,
@@ -169,28 +169,36 @@ export class AuthService {
 
   // Get current logged-in user
   async getMe(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        role: true,
-        visitorProfile: true,
+  const user = await this.prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      phoneNumber: true,
+      role: {
+        select: {
+          name: true,
+        },
       },
-    });
+      visitorProfile: {
+        select: {
+          visitorNumber: true,
+        },
+      },
+    },
+  });
 
-    if (!user) {
-      throw new UnauthorizedException('User not found');
-    }
-
-    return {
-      userId: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      phoneNumber: user.phoneNumber,
-      nationalId: user.nationalId,
-      role: user.role.name,
-      visitorNumber:
-        user.visitorProfile?.visitorNumber ?? null,
-    };
+  if (!user) {
+    throw new UnauthorizedException('User not found');
   }
-}
 
+  return {
+    userId: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    phoneNumber: user.phoneNumber,
+    role: user.role.name,
+    visitorNumber: user.visitorProfile?.visitorNumber ?? null,
+  };
+  }}

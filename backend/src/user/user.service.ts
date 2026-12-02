@@ -22,6 +22,21 @@ export class UserService {
       prisonId,
     } = createStaffDto;
 
+    // Restrict account creation to operational staff roles
+    const allowedRoles = [
+      'PRISON_OFFICER',
+      'GATE_GUARD',
+      'SUPERINTENDENT',
+      'IT_SUPPORT',
+    ];
+
+    if (!allowedRoles.includes(roleName)) {
+      throw new BadRequestException(
+        'This role cannot be created through the staff endpoint',
+      );
+    }
+
+    // Check whether the role exists
     const role = await this.prisma.role.findUnique({
       where: { name: roleName },
     });
@@ -30,12 +45,7 @@ export class UserService {
       throw new NotFoundException('Role not found');
     }
 
-    if (role.name === 'VISITOR') {
-      throw new BadRequestException(
-        'This endpoint cannot be used to create visitor accounts',
-      );
-    }
-
+    // Check whether the prison exists and is active
     const prison = await this.prisma.prison.findUnique({
       where: { id: prisonId },
     });
@@ -44,6 +54,13 @@ export class UserService {
       throw new NotFoundException('Prison not found');
     }
 
+    if (!prison.isActive) {
+      throw new BadRequestException(
+        'Cannot assign staff to an inactive prison',
+      );
+    }
+
+    // Check for duplicate user information
     const existingUser = await this.prisma.user.findFirst({
       where: {
         OR: [
@@ -60,8 +77,10 @@ export class UserService {
       );
     }
 
+    // Hash the password
     const passwordHash = await bcrypt.hash(password, 10);
 
+    // Create the staff account
     const staff = await this.prisma.user.create({
       data: {
         fullName,
@@ -78,6 +97,7 @@ export class UserService {
       },
     });
 
+    // Return safe information only
     return {
       message: 'Staff account created successfully',
       staff: {
@@ -94,44 +114,44 @@ export class UserService {
   }
 
   async findAllStaff() {
-  const staff = await this.prisma.user.findMany({
-    where: {
-      role: {
-        name: {
-          not: 'VISITOR',
+    const staff = await this.prisma.user.findMany({
+      where: {
+        role: {
+          name: {
+            not: 'VISITOR',
+          },
         },
       },
-    },
-    select: {
-      id: true,
-      fullName: true,
-      email: true,
-      phoneNumber: true,
-      role: {
-        select: {
-          name: true,
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        role: {
+          select: {
+            name: true,
+          },
         },
-      },
-      prison: {
-        select: {
-          name: true,
+        prison: {
+          select: {
+            name: true,
+          },
         },
+        isActive: true,
       },
-      isActive: true,
-    },
-    orderBy: {
-      fullName: 'asc',
-    },
-  });
+      orderBy: {
+        fullName: 'asc',
+      },
+    });
 
-  return staff.map((user) => ({
-    id: user.id,
-    fullName: user.fullName,
-    email: user.email,
-    phoneNumber: user.phoneNumber,
-    role: user.role.name,
-    prison: user.prison?.name ?? null,
-    isActive: user.isActive,
-  }));
-}
+    return staff.map((user) => ({
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      phoneNumber: user.phoneNumber,
+      role: user.role.name,
+      prison: user.prison?.name ?? null,
+      isActive: user.isActive,
+    }));
+  }
 }

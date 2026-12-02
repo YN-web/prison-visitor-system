@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Query,
+  Request,
   UseGuards,
 } from '@nestjs/common';
 import { InmateService } from './inmate.service';
@@ -14,37 +15,54 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 
 @Controller('inmate')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(
+  'PRISON_OFFICER',
+  'SUPERINTENDENT',
+  'ADMIN',
+)
 export class InmateController {
   constructor(
     private readonly inmateService: InmateService,
   ) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(
-    'PRISON_OFFICER',
-    'SUPERINTENDENT',
-    'ADMIN',
-  )
-  create(@Body() createInmateDto: CreateInmateDto) {
+  create(
+    @Body() createInmateDto: CreateInmateDto,
+    @Request() request: any,
+  ) {
     return this.inmateService.create(
       createInmateDto,
+      request.user.userId,
     );
   }
 
   @Get()
-  findAll() {
-    return this.inmateService.findAll();
+  findAll(@Request() request: any) {
+    return this.inmateService.findAll(
+      request.user.userId,
+    );
   }
 
-
   @Get('search')
-search(@Query('q') query: string) {
-  return this.inmateService.search(query);
-}
+  search(
+    @Query('q') query: string,
+    @Request() request: any,
+  ) {
+    return this.inmateService.search(
+      query,
+      request.user.userId,
+    );
+  }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.inmateService.findOne(id);
+  findOne(
+    @Param('id') id: string,
+    @Request() request: any,
+  ) {
+    return this.inmateService.findOne(
+      id,
+      request.user.userId,
+    );
   }
 }

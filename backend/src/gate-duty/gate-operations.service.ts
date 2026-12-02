@@ -21,7 +21,6 @@ export class GateOperationsService {
     prisonId: string,
     visitId: string,
   ) {
-    // Verify that the staff member is assigned to gate duty today.
     await this.gateDutyService.verifyActiveGateDuty(
       staffId,
       prisonId,
@@ -45,10 +44,7 @@ export class GateOperationsService {
       );
     }
 
-    if (
-      visit.slot &&
-      visit.slot.prisonId !== prisonId
-    ) {
+    if (visit.slot && visit.slot.prisonId !== prisonId) {
       throw new ForbiddenException(
         'The visit slot belongs to another prison',
       );
@@ -85,44 +81,62 @@ export class GateOperationsService {
       );
     }
 
+    // Allow check-in from 30 minutes before
+    // until 60 minutes after the scheduled visit time.
+    const earliestCheckIn = new Date(
+      visit.visitDate.getTime() - 30 * 60 * 1000,
+    );
+
+    const latestCheckIn = new Date(
+      visit.visitDate.getTime() + 60 * 60 * 1000,
+    );
+
+    if (now < earliestCheckIn || now > latestCheckIn) {
+      throw new BadRequestException(
+        'Check-in is only allowed from 30 minutes before until 60 minutes after the scheduled visit time',
+      );
+    }
+
     if (visit.checkedInAt || visit.checkedOutAt) {
       throw new BadRequestException(
         'This visit has already been checked in or completed',
       );
     }
 
-    // Atomically change the status only if it is still APPROVED.
-    // This helps prevent duplicate check-ins from simultaneous requests.
-    const result = await this.prisma.visit.updateMany({
-      where: {
-        id: visitId,
-        status: $Enums.VisitStatus.APPROVED,
-        checkedInAt: null,
-        checkedOutAt: null,
-      },
-      data: {
-        status: $Enums.VisitStatus.CHECKED_IN,
-        checkedInAt: now,
-      },
-    });
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.visit.updateMany({
+        where: {
+          id: visitId,
+          status: $Enums.VisitStatus.APPROVED,
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+        data: {
+          status: $Enums.VisitStatus.CHECKED_IN,
+          checkedInAt: now,
+        },
+      });
 
-    if (result.count !== 1) {
-      throw new BadRequestException(
-        'This visit has already been processed. Refresh and try again.',
-      );
-    }
+      if (result.count !== 1) {
+        throw new BadRequestException(
+          'This visit has already been processed. Refresh and try again.',
+        );
+      }
 
-    await this.prisma.auditLog.create({
-      data: {
-        userId: staffId,
-        action: 'VISITOR_CHECK_IN',
-        entity: 'Visit',
-        entityId: visitId,
-        details: JSON.stringify({
-          prisonId,
-          checkedInAt: now.toISOString(),
-        }),
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: staffId,
+          action: 'VISITOR_CHECK_IN',
+          entity: 'Visit',
+          entityId: visitId,
+          details: JSON.stringify({
+            prisonId,
+            visitorId: visit.visitorId,
+            inmateId: visit.inmateId,
+            checkedInAt: now.toISOString(),
+          }),
+        },
+      });
     });
 
     return {
@@ -134,88 +148,89 @@ export class GateOperationsService {
     };
   }
 
-  
-async checkOut(
-  staffId: string,
-  prisonId: string,
-  visitId: string,
-) {
-  // Confirm the officer has an active gate-duty assignment.
-  await this.gateDutyService.verifyActiveGateDuty(staffId, prisonId);
-
-  // Find the visit and its inmate.
-  const visit = await this.prisma.visit.findUnique({
-    where: { id: visitId },
-    include: {
-      inmate: true,
-    },
-  });
-
-  if (!visit) {
-    throw new NotFoundException('Visit not found');
-  }
-
-  if (visit.inmate.prisonId !== prisonId) {
-    throw new ForbiddenException(
-      'This visit does not belong to your assigned prison',
+  async checkOut(
+    staffId: string,
+    prisonId: string,
+    visitId: string,
+  ) {
+    await this.gateDutyService.verifyActiveGateDuty(
+      staffId,
+      prisonId,
     );
-  }
 
-  if (visit.status !== 'CHECKED_IN') {
-    throw new BadRequestException(
-      'Only checked-in visitors can be checked out',
-    );
-  }
+    const visit = await this.prisma.visit.findUnique({
+      where: { id: visitId },
+      include: {
+        inmate: true,
+      },
+    });
 
-  if (!visit.checkedInAt || visit.checkedOutAt) {
-    throw new BadRequestException(
-      'This visit cannot be checked out',
-    );
-  }
+    if (!visit) {
+      throw new NotFoundException('Visit not found');
+    }
 
-  const checkedOutAt = new Date();
+    if (visit.inmate.prisonId !== prisonId) {
+      throw new ForbiddenException(
+        'This visit does not belong to your assigned prison',
+      );
+    }
 
-  // Update only if the visit is still checked in.
-  const result = await this.prisma.visit.updateMany({
-    where: {
-      id: visitId,
-      status: 'CHECKED_IN',
-      checkedInAt: { not: null },
-      checkedOutAt: null,
-    },
-    data: {
-      status: 'CHECKED_OUT',
+    if (visit.status !== $Enums.VisitStatus.CHECKED_IN) {
+      throw new BadRequestException(
+        'Only checked-in visitors can be checked out',
+      );
+    }
+
+    if (!visit.checkedInAt || visit.checkedOutAt) {
+      throw new BadRequestException(
+        'This visit cannot be checked out',
+      );
+    }
+
+    const checkedOutAt = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.visit.updateMany({
+        where: {
+          id: visitId,
+          status: $Enums.VisitStatus.CHECKED_IN,
+          checkedInAt: { not: null },
+          checkedOutAt: null,
+        },
+        data: {
+          status: $Enums.VisitStatus.CHECKED_OUT,
+          checkedOutAt,
+        },
+      });
+
+      if (result.count !== 1) {
+        throw new BadRequestException(
+          'Check-out failed. The visit may already be checked out',
+        );
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId: staffId,
+          action: 'VISITOR_CHECK_OUT',
+          entity: 'Visit',
+          entityId: visitId,
+          details: JSON.stringify({
+            prisonId,
+            visitorId: visit.visitorId,
+            inmateId: visit.inmateId,
+            checkedOutAt: checkedOutAt.toISOString(),
+          }),
+        },
+      });
+    });
+
+    return {
+      message: 'Visitor checked out successfully',
+      visitId,
       checkedOutAt,
-    },
-  });
-
-  if (result.count !== 1) {
-    throw new BadRequestException(
-      'Check-out failed. The visit may already be checked out',
-    );
+      checkedOutBy: staffId,
+      status: $Enums.VisitStatus.CHECKED_OUT,
+    };
   }
-
-  // Record the check-out in the audit log.
-  await this.prisma.auditLog.create({
-    data: {
-      userId: staffId,
-      action: 'VISITOR_CHECK_OUT',
-      entity: 'Visit',
-      entityId: visitId,
-      details: JSON.stringify({
-        prisonId,
-        checkedOutAt: checkedOutAt.toISOString(),
-      }),
-    },
-  });
-
-  return {
-    message: 'Visitor checked out successfully',
-    visitId,
-    checkedOutAt,
-    checkedOutBy: staffId,
-    status: 'CHECKED_OUT',
-  };
-}
-
 }

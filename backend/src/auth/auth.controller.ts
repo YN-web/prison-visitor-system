@@ -16,6 +16,8 @@ import { AuthService } from './auth.service';
 import { SignupDto } from './dto/signup.dto';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { RolesGuard } from './roles.guard';
+import { Roles } from './roles.decorator';
 
 @Controller('auth')
 export class AuthController {
@@ -80,23 +82,26 @@ export class AuthController {
     };
   }
 
-  @Get('me')
-  @UseGuards(JwtAuthGuard)
-  async getMe(@Request() request: any) {
-    return this.authService.getMe(request.user.userId);
-  }
 
   @Get('visitor-me')
-  @UseGuards(JwtAuthGuard)
-  async getVisitorMe(@Request() request: any) {
-    return this.authService.getMe(request.user.userId);
-  }
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('VISITOR')
+async getVisitorMe(@Request() request: any) {
+  return this.authService.getMe(request.user.userId);
+}
 
-  @Get('staff-me')
-  @UseGuards(JwtAuthGuard)
-  async getStaffMe(@Request() request: any) {
-    return this.authService.getMe(request.user.userId);
-  }
+ @Get('staff-me')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(
+  'ADMIN',
+  'PRISON_OFFICER',
+  'GATE_GUARD',
+  'SUPERINTENDENT',
+  'IT_SUPPORT',
+)
+async getStaffMe(@Request() request: any) {
+  return this.authService.getMe(request.user.userId);
+}
 
   @Delete('logout')
   logout(

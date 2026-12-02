@@ -1,5 +1,6 @@
 import {
-BadRequestException,
+  BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,20 +11,58 @@ import { CreateInmateDto } from './dto/create-inmate.dto';
 export class InmateService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(createInmateDto: CreateInmateDto) {
-    const { inmateNumber, fullName, prisonId } =
-      createInmateDto;
-
-    const prison = await this.prisma.prison.findUnique({
-      where: {
-        id: prisonId,
+  private async getStaffPrisonScope(staffUserId: string) {
+    const staff = await this.prisma.user.findUnique({
+      where: { id: staffUserId },
+      select: {
+        prisonId: true,
+        role: {
+          select: {
+            name: true,
+          },
+        },
       },
     });
 
-    if (!prison) {
-      throw new NotFoundException(
-        'Prison not found',
+    if (!staff) {
+      throw new NotFoundException('Staff account not found');
+    }
+
+    if (staff.role.name === 'ADMIN') {
+      return null;
+    }
+
+    if (!staff.prisonId) {
+      throw new ForbiddenException(
+        'You are not assigned to a prison',
       );
+    }
+
+    return staff.prisonId;
+  }
+
+  async create(
+    createInmateDto: CreateInmateDto,
+    staffUserId: string,
+  ) {
+    const prisonScope =
+      await this.getStaffPrisonScope(staffUserId);
+
+    const { inmateNumber, fullName, prisonId } =
+      createInmateDto;
+
+    if (prisonScope && prisonId !== prisonScope) {
+      throw new ForbiddenException(
+        'You can only register inmates in your assigned prison',
+      );
+    }
+
+    const prison = await this.prisma.prison.findUnique({
+      where: { id: prisonId },
+    });
+
+    if (!prison) {
+      throw new NotFoundException('Prison not found');
     }
 
     return this.prisma.inmate.create({
@@ -35,10 +74,14 @@ export class InmateService {
     });
   }
 
-  async findAll() {
+  async findAll(staffUserId: string) {
+    const prisonId =
+      await this.getStaffPrisonScope(staffUserId);
+
     return this.prisma.inmate.findMany({
       where: {
         isActive: true,
+        ...(prisonId ? { prisonId } : {}),
       },
       include: {
         prison: true,
@@ -49,45 +92,53 @@ export class InmateService {
     });
   }
 
-  async search(query: string) {
-  const search = query.trim();
+  async search(query: string, staffUserId: string) {
+    const search = query?.trim();
 
-  if (search.length < 2) {
-    throw new BadRequestException(
-      'Search must contain at least 2 characters',
-    );
+    if (!search || search.length < 2) {
+      throw new BadRequestException(
+        'Search must contain at least 2 characters',
+      );
+    }
+
+    const prisonId =
+      await this.getStaffPrisonScope(staffUserId);
+
+    return this.prisma.inmate.findMany({
+      where: {
+        isActive: true,
+        ...(prisonId ? { prisonId } : {}),
+        OR: [
+          {
+            fullName: {
+              contains: search,
+            },
+          },
+          {
+            inmateNumber: {
+              contains: search,
+            },
+          },
+        ],
+      },
+      include: {
+        prison: true,
+      },
+      orderBy: {
+        fullName: 'asc',
+      },
+      take: 20,
+    });
   }
 
-  return this.prisma.inmate.findMany({
-    where: {
-      isActive: true,
-      OR: [
-        {
-          fullName: {
-            contains: search,
-          },
-        },
-        {
-          inmateNumber: {
-            contains: search,
-          },
-        },
-      ],
-    },
-    include: {
-      prison: true,
-    },
-    orderBy: {
-      fullName: 'asc',
-    },
-    take: 20,
-  });
-}
+  async findOne(id: string, staffUserId: string) {
+    const prisonId =
+      await this.getStaffPrisonScope(staffUserId);
 
-  async findOne(id: string) {
-    const inmate = await this.prisma.inmate.findUnique({
+    const inmate = await this.prisma.inmate.findFirst({
       where: {
         id,
+        ...(prisonId ? { prisonId } : {}),
       },
       include: {
         prison: true,
@@ -95,9 +146,7 @@ export class InmateService {
     });
 
     if (!inmate) {
-      throw new NotFoundException(
-        'Inmate not found',
-      );
+      throw new NotFoundException('Inmate not found');
     }
 
     return inmate;
