@@ -18,7 +18,8 @@ import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
-
+import { Throttle } from '@nestjs/throttler';
+import { LoginThrottlerGuard } from './login-throttler.guard';
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -28,6 +29,8 @@ export class AuthController {
     return this.authService.signup(signupDto);
   }
 
+  @UseGuards(LoginThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 900000 } })
   @Post('login')
   async login(
     @Body() loginDto: LoginDto,
@@ -62,16 +65,18 @@ export class AuthController {
 
     response.cookie(cookieName, result.accessToken, {
       httpOnly: true,
-      secure: false,
+      secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 60 * 60 * 1000,
-      path: '/',
+       maxAge: type === 'visitor'
+    ? 30 * 60 * 1000
+    : 15 * 60 * 1000,
+        path: '/',
     });
 
     // Remove the old shared cookie.
     response.clearCookie('accessToken', {
       httpOnly: true,
-      secure: false,
+     secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
     });
@@ -119,12 +124,12 @@ async getStaffMe(@Request() request: any) {
         ? 'visitorAccessToken'
         : 'staffAccessToken';
 
-    response.clearCookie(cookieName, {
-      httpOnly: true,
-      secure: false,
-      sameSite: 'lax',
-      path: '/',
-    });
+   response.clearCookie(cookieName, {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+  path: '/',
+});
 
     return {
       message: 'Logout successful',

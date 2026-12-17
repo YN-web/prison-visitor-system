@@ -148,24 +148,31 @@ export class AuthService {
     'Invalid email or password',
   );
 }
+    //login
+const expiresIn = user.role.name === 'VISITOR' ? '30m' : '15m';
 
-    const accessToken = await this.jwtService.signAsync({
-      sub: user.id,
-      email: user.email,
-      role: user.role.name,
-    });
+const accessToken = await this.jwtService.signAsync(
+  {
+    sub: user.id,
+    email: user.email,
+    role: user.role.name,
+  },
+  {
+    expiresIn,
+  },
+);
 
-    return {
-      message: 'Login successful',
-      accessToken,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role.name,
-      },
-    };
-  }
+return {
+  message: 'Login successful',
+  accessToken,
+  user: {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    role: user.role.name,
+  },
+};
+}
 
   // Get current logged-in user
   async getMe(userId: string) {

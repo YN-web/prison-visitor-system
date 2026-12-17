@@ -1,10 +1,23 @@
-import { Injectable } from '@nestjs/common';
+
+import {
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(private readonly prisma: PrismaService) {
+    const jwtSecret = process.env.JWT_SECRET;
+
+    if (!jwtSecret || jwtSecret.length < 32) {
+      throw new Error(
+        'JWT_SECRET must be configured and contain at least 32 characters',
+      );
+    }
+
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
         (request) => {
@@ -18,10 +31,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             path.startsWith('/user') ||
             path.startsWith('/gate-duty') ||
             path.startsWith('/gate-operations') ||
-            path.startsWith('/inmate')
+            path.startsWith('/inmate') ||
+            path.startsWith('/prison') ||
+            path.startsWith('/visit-slots') 
+            
           ) {
             return request?.cookies?.staffAccessToken;
           }
+
+          // Notifications: accept either visitor or staff cookie
+              if (path.startsWith('/notifications')) {
+              const staffToken = request?.cookies?.staffAccessToken;
+                const visitorToken = request?.cookies?.visitorAccessToken;
+                            
+              if (staffToken && visitorToken) {
+                return null;
+               }
+              
+                return staffToken || visitorToken || null;
+              }
 
           // Visitor routes
           if (
@@ -31,12 +59,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             return request?.cookies?.visitorAccessToken;
           }
 
-          // Reject authentication for unclassified routes
-            return null;
+          return null;
         },
       ]),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET!,
+      secretOrKey: jwtSecret,
     });
   }
 
@@ -45,10 +72,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     email: string;
     role: string;
   }) {
+    const user = await this.prisma.user.findUnique({
+      where: {
+        id: payload.sub,
+      },
+      include: {
+        role: true,
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException(
+        'Invalid or inactive account',
+      );
+    }
+
     return {
-      userId: payload.sub,
-      email: payload.email,
-      role: payload.role,
+      userId: user.id,
+      email: user.email,
+      role: user.role.name,
     };
   }
 }

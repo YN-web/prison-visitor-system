@@ -3,6 +3,12 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  fromZonedTime,
+  formatInTimeZone,
+} from 'date-fns-tz';
+
+const TIME_ZONE = 'Africa/Kigali';
 
 @Injectable()
 export class ManagementService {
@@ -18,10 +24,19 @@ export class ManagementService {
     if (user.role !== 'ADMIN') {
       const staff = await this.prisma.user.findUnique({
         where: { id: user.userId },
-        select: { prisonId: true },
+        select: {
+          prisonId: true,
+          isActive: true,
+        },
       });
 
-      if (!staff?.prisonId) {
+      if (!staff || !staff.isActive) {
+        throw new ForbiddenException(
+          'Your staff account is inactive or unavailable',
+        );
+      }
+
+      if (!staff.prisonId) {
         throw new ForbiddenException(
           'You are not assigned to a prison',
         );
@@ -44,13 +59,22 @@ export class ManagementService {
         }
       : {};
 
-    const today = new Date();
+    // Calculate today's boundaries using Kigali time.
+    const todayKigali = formatInTimeZone(
+      new Date(),
+      TIME_ZONE,
+      'yyyy-MM-dd',
+    );
 
-    const startOfDay = new Date(today);
-    startOfDay.setHours(0, 0, 0, 0);
+    const startOfDay = fromZonedTime(
+      `${todayKigali}T00:00:00`,
+      TIME_ZONE,
+    );
 
-    const endOfDay = new Date(today);
-    endOfDay.setHours(23, 59, 59, 999);
+    const endOfDay = fromZonedTime(
+      `${todayKigali}T23:59:59.999`,
+      TIME_ZONE,
+    );
 
     const [
       totalVisitors,

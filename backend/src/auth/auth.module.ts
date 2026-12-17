@@ -7,6 +7,15 @@ import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from './roles.guard';
+import { LoginThrottlerGuard } from './login-throttler.guard';
+
+const jwtSecret = process.env.JWT_SECRET;
+
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error(
+    'JWT_SECRET must be configured and contain at least 32 characters',
+  );
+}
 
 @Module({
   imports: [
@@ -14,7 +23,7 @@ import { RolesGuard } from './roles.guard';
       defaultStrategy: 'jwt',
     }),
     JwtModule.register({
-      secret: process.env.JWT_SECRET,
+      secret: jwtSecret,
       signOptions: {
         expiresIn: '1h',
       },
@@ -26,6 +35,8 @@ import { RolesGuard } from './roles.guard';
     JwtStrategy,
     JwtAuthGuard,
     RolesGuard,
+    LoginThrottlerGuard,
+    JwtModule,
   ],
   exports: [
     JwtAuthGuard,

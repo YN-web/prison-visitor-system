@@ -12,9 +12,8 @@ export class CreateVisitDto {
   @IsDateString()
   visitDate: string;
 
-  @IsOptional()
   @IsUUID()
-  slotId?: string;
+  slotId: string;
 
   @IsOptional()
   @IsString()

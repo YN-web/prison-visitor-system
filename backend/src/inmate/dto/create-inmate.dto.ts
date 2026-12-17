@@ -16,4 +16,6 @@ export class CreateInmateDto {
   @IsNotEmpty()
   @IsUUID()
   prisonId: string;
+
+  
 }

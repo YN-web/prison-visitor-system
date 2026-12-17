@@ -4,6 +4,7 @@ import { VisitController } from './visit.controller';
 import { VisitService } from './visit.service';
 import { AuthModule } from '../auth/auth.module';
 import { VisitManagementController } from './visit-management.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -11,6 +12,7 @@ import { VisitManagementController } from './visit-management.controller';
       defaultStrategy: 'jwt',
     }),
     AuthModule,
+    NotificationsModule,
   ],
   controllers: [
     VisitController,

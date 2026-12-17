@@ -13,20 +13,27 @@ export class InmateService {
 
   private async getStaffPrisonScope(staffUserId: string) {
     const staff = await this.prisma.user.findUnique({
-      where: { id: staffUserId },
+  where: { id: staffUserId },
+  select: {
+    isActive: true,
+    prisonId: true,
+    role: {
       select: {
-        prisonId: true,
-        role: {
-          select: {
-            name: true,
-          },
-        },
+        name: true,
       },
-    });
+    },
+  },
+});
 
     if (!staff) {
       throw new NotFoundException('Staff account not found');
     }
+
+    if (!staff.isActive) {
+  throw new ForbiddenException(
+    'Your account is inactive',
+  );
+}
 
     if (staff.role.name === 'ADMIN') {
       return null;
@@ -90,7 +97,9 @@ export class InmateService {
         fullName: 'asc',
       },
     });
+    
   }
+  
 
   async search(query: string, staffUserId: string) {
     const search = query?.trim();
